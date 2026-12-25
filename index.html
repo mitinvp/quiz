@@ -54,6 +54,7 @@ h2{margin:8px 0 14px}.warn{color:#d89e00}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="common.js"></script>
 <script>
 // ====== ВСТАВТЕ СВІЙ firebaseConfig (Firebase Console → Project settings → Web app) ======
 const firebaseConfig = {
@@ -156,6 +157,7 @@ async function cabinet() {
     app.innerHTML = `<div class="row"><h2>Мої тести</h2><button onclick="location.hash='/t/edit/new'">+ Новий тест</button></div>` +
       (quizzes.map(d => `<div class="card row"><div><b>${esc(d.data().title)}</b><div class="mut">${d.data().questions.length} питань</div></div>
         <div><button class="sm" onclick="location.hash='/t/launch/${d.id}'">▶ Провести тест</button>
+        <button class="sm" onclick="location.href='live.html#host/${d.id}'">🎮 Гра</button>
         <button class="sm sec" onclick="location.hash='/t/edit/${d.id}'">Редагувати</button>
         <button class="sm sec" onclick="copyQuiz('${d.id}')">Копія</button>
         <button class="sm danger" onclick="delQuiz('${d.id}')">✕</button></div></div>`).join('') || '<p class="mut">Тестів ще немає.</p>') +
@@ -206,16 +208,17 @@ async function launch(id, group) {
     pin = String(Math.floor(100000 + Math.random() * 900000));
     if (!(await db.collection('games').doc(pin).get()).exists) break;
   }
+  const parts = q.questions.map(splitQ);
   const gr = db.collection('games').doc(pin);
   // У документі гри — питання БЕЗ правильних відповідей
   await gr.set({
     ownerUid: user.uid, quizId: id, title: q.title,
-    questions: q.questions.map(({ q, options, time, img }) => ({ q, options, time, img: img || '' })),
+    questions: parts.map(p => p.pub),
     take: q.take || 0, ...(group ? { roster: group.students, groupName: group.name } : {}),
     status: 'open', reveal: false, shuffle: true, createdAt: FV.serverTimestamp()
   });
   // Ключ — окремо, читає лише викладач (учні — тільки після reveal)
-  await gr.collection('secret').doc('key').set({ correct: q.questions.map(x => x.correct) });
+  await gr.collection('secret').doc('key').set({ correct: parts.map(p => p.key) });
   location.hash = '/t/game/' + pin;
 }
 
@@ -227,7 +230,7 @@ async function editor(id) {
     const d = await db.collection('quizzes').doc(QID).get();
     if (!d.exists) return location.hash = '/t';
     Q = d.data();
-    Q.questions.forEach(x => { while (x.options.length < 4) x.options.push(''); });
+    Q.questions.forEach(x => { if (!x.type || x.type === 'one') while (x.options.length < 4) x.options.push(''); });
   } else Q = { title: '', questions: [blank()] };
   drawEditor();
 }
@@ -235,12 +238,11 @@ function drawEditor() {
   const y = scrollY;
   app.innerHTML = `<div class="card"><input value="${esc(Q.title)}" placeholder="Назва тесту" oninput="Q.title=this.value">
     <label class="mut">Банк питань: скільки випадкових питань отримує кожен учень (0 = усі)<input type="number" min="0" value="${Q.take || 0}" oninput="Q.take=Math.max(0,parseInt(this.value)||0)"></label></div>` +
-    Q.questions.map((x, i) => `<div class="card"><div class="row"><b>Питання ${i + 1}</b><button class="sm danger" onclick="delQ(${i})">✕</button></div>
+    Q.questions.map((x, i) => `<div class="card"><div class="row"><b>Питання ${i + 1}</b><select style="width:auto" onchange="setType(${i},this.value)">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${(x.type || 'one') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="sm danger" onclick="delQ(${i})">✕</button></div>
       <textarea placeholder="Текст питання" oninput="Q.questions[${i}].q=this.value" onpaste="pasteImg(event,${i})">${esc(x.q)}</textarea>
       ${x.img ? `<img class="qi" src="${esc(x.img)}"><button class="sm sec" onclick="Q.questions[${i}].img='';drawEditor()">Прибрати картинку</button>` : `<label class="mut">Картинка (файл або Ctrl+V у тексті питання)<input type="file" accept="image/*" onchange="addImg(this.files[0],${i})"></label>`}
-      ${x.options.map((o, j) => `<label class="opt"><input type="radio" name="c${i}" ${x.correct === j ? 'checked' : ''} onchange="Q.questions[${i}].correct=${j}">
-        <input value="${esc(o)}" placeholder="Варіант ${j + 1}" oninput="Q.questions[${i}].options[${j}]=this.value"></label>`).join('')}
-      <div class="mut">Правильна відповідь — позначена кружечком. Час на відповідь:
+      ${typeFields(x, i)}
+      <div class="mut">Час на відповідь:
       <select style="width:auto" onchange="Q.questions[${i}].time=+this.value">${[15, 30, 60, 120, 180, 300].map(t => `<option ${x.time === t ? 'selected' : ''} value="${t}">${t} с</option>`).join('')}</select></div></div>`).join('') +
     `<div class="row"><button class="sec" onclick="Q.questions.push(blank());drawEditor()">+ Питання</button>
      <button onclick="saveQuiz()">💾 Зберегти</button></div>
@@ -252,6 +254,18 @@ function drawEditor() {
      <input type="file" accept=".docx,.xlsx,.xls" onchange="importFile(this.files[0])"></label>
      <button class="sm sec" onclick="template()">Шаблон Excel</button></div>`;
   scrollTo(0, y);
+}
+const HINT = { multi: 'Варіанти по рядку (до 4), правильні починаються з «+»', text: 'Прийнятні відповіді, кожна з нового рядка', match: 'Пари по рядку: поняття = визначення', order: 'Елементи по рядку в правильному порядку' };
+function typeFields(x, i) {
+  if (x.type && x.type !== 'one') return `<div class="mut">${HINT[x.type]}</div><textarea oninput="Q.questions[${i}].options=this.value.split('\n')">${esc(x.options.join('\n'))}</textarea>`;
+  return x.options.map((o, j) => `<label class="opt"><input type="radio" name="c${i}" ${x.correct === j ? 'checked' : ''} onchange="Q.questions[${i}].correct=${j}">
+    <input value="${esc(o)}" placeholder="Варіант ${j + 1}" oninput="Q.questions[${i}].options[${j}]=this.value"></label>`).join('') + '<div class="mut">Правильну відповідь позначте кружечком.</div>';
+}
+function setType(i, v) {
+  const x = Q.questions[i];
+  x.type = v === 'tf' ? 'one' : v; x.correct = 0;
+  x.options = v === 'tf' ? ['Так', 'Ні', '', ''] : v === 'one' ? ['', '', '', ''] : [];
+  drawEditor();
 }
 function delQ(i) { Q.questions.splice(i, 1); if (!Q.questions.length) Q.questions.push(blank()); drawEditor(); }
 async function addImg(file, i) {
@@ -304,6 +318,13 @@ async function saveQuiz() {
   if (!Q.title.trim()) return alert('Вкажіть назву тесту');
   const out = [];
   for (const [n, x] of Q.questions.entries()) {
+    if (x.type && x.type !== 'one') {
+      const L = x.options.map(o => o.trim()).filter(Boolean);
+      const fine = x.type === 'text' ? L.length > 0 : L.length > 1 && (x.type !== 'multi' || (L.length <= 4 && L.some(o => o[0] === '+'))) && (x.type !== 'match' || L.every(o => o.includes('=')));
+      if (!x.q.trim() || !fine) return alert(`Питання ${n + 1}: заповніть за підказкою над полем`);
+      out.push({ type: x.type, q: x.q.trim(), options: L, correct: 0, time: x.time, img: x.img || '' });
+      continue;
+    }
     const idx = x.options.map((o, j) => [o.trim(), j]).filter(([o]) => o);
     const c = idx.findIndex(([, j]) => j === x.correct);
     if (!x.q.trim() || idx.length < 2 || c < 0) return alert(`Питання ${n + 1}: потрібен текст, мінімум 2 варіанти і правильна відповідь серед заповнених`);
@@ -335,8 +356,8 @@ function dash(pin) {
       const x = by[i], k = order[i];
       if (!x) continue;
       const t = x.t?.toMillis?.() || prev;
-      if (x.choice < 0) cells[k] = 'sk';
-      else if (key && x.choice === key[k]) { ok++; cells[k] = 'ok'; }
+      if (x.choice === -1) cells[k] = 'sk';
+      else if (key && isRight(G.questions[k].type, x.choice, key[k])) { ok++; cells[k] = 'ok'; }
       else cells[k] = key ? 'bad' : 'no';
       if (prev && (t - prev) / 1000 > G.questions[k].time + GRACE) late++;
       prev = t;
@@ -469,19 +490,18 @@ async function play(pin) {
     const show = () => {
       if (i >= N || G.status !== 'open') return finish();
       const q = Qs[qo[i]], t0 = Date.now(); let done = false;
-      const order = shuffle(q.options.map((_, j) => j)); // у кожного учня порядок варіантів свій
-      app.innerHTML = `<div class="card"><div class="row"><span>${i + 1}/${N}</span><span id="tm" class="tm">${q.time}</span><span class="mut">${esc(ps.data().name)}</span></div>
+            app.innerHTML = `<div class="card"><div class="row"><span>${i + 1}/${N}</span><span id="tm" class="tm">${q.time}</span><span class="mut">${esc(ps.data().name)}</span></div>
         <div class="bar"><i style="width:${100 * i / N}%"></i></div><div class="bar"><i class="time" style="animation-duration:${q.time}s"></i></div>
-        <h2>${esc(q.q)}</h2>${q.img ? `<img class="qi" src="${esc(q.img)}">` : ''}<div class="grid">${order.map((j, n) => `<button class="ans c${n % 4}" data-j="${j}">${esc(q.options[j])}</button>`).join('')}</div></div>`;
+        <h2>${esc(q.q)}</h2>${q.img ? `<img class="qi" src="${esc(q.img)}">` : ''}<div id="box"></div></div>`;
       const answer = async j => {
         if (done) return; done = true; clearInterval(timer);
-        document.querySelectorAll('.ans').forEach(b => { b.disabled = true; if (+b.dataset.j === j) b.classList.add('sel'); });
+        document.querySelectorAll('#box button, #box input, #box select').forEach(b => b.disabled = true);
         const r = await saveAns(i, j);
         if (r.net) { alert('Немає зв’язку. Оновіть сторінку — збережені відповіді не втрачено.'); return; }
         if (r.closed) { G.status = 'closed'; return finish(); }
         ans[i] = r.choice; i++; show();
       };
-      document.querySelectorAll('.ans').forEach(b => b.onclick = () => answer(+b.dataset.j));
+      inputQ(q, $('#box'), answer);
       timer = setInterval(() => {
         const left = q.time - Math.floor((Date.now() - t0) / 1000);
         const tm = $('#tm'); if (tm) tm.textContent = Math.max(left, 0);
@@ -501,9 +521,9 @@ async function play(pin) {
           let ok = 0;
           const rows = qo.map((k, n) => {
             const q = Qs[k];
-            const c = ans[n], good = c === key[k]; if (good) ok++;
+            const c = ans[n], good = isRight(q.type, c, key[k]); if (good) ok++;
             return `<tr><td>${n + 1}. ${esc(q.q)}</td><td class="${good ? 'ok' : 'bad'}">${good ? '✓' : '✗'}</td>
-              <td>${c >= 0 && c != null ? esc(q.options[c]) : '—'}</td><td>${esc(q.options[key[k]])}</td></tr>`;
+              <td>${esc(fmt(q, c))}</td><td>${esc(fmt(q, key[k]))}</td></tr>`;
           }).join('');
           html += `<div class="card sc"><h2>Результат: ${ok}/${N} (${Math.round(100 * ok / N)}%)</h2>
             <table><tr><th>Питання</th><th></th><th>Ваша відповідь</th><th>Правильна</th></tr>${rows}</table></div>`;

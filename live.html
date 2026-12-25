@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Жива гра ЗАФК</title>
+<style>
+:root{--bg:#f5f3fc;--card:#fff;--tx:#1d1930;--mut:#6b6684;--pr:#5b36d6;--pr2:#9a4dea;--br:#e6e1f6}
+@media(prefers-color-scheme:dark){:root{--bg:#13111c;--card:#1e1b2b;--tx:#efecfa;--mut:#a29cbd;--br:#322d48}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--tx);min-height:100vh}
+header{display:flex;gap:12px;align-items:center;padding:14px 22px;background:linear-gradient(120deg,var(--pr),var(--pr2));color:#fff;flex-wrap:wrap}
+header a{color:#fff;text-decoration:none;font-weight:700}header .sp{flex:1}
+main{max-width:920px;margin:0 auto;padding:24px 14px 60px}
+.card{background:var(--card);border:1px solid var(--br);border-radius:18px;padding:20px;margin-bottom:14px;box-shadow:0 6px 24px rgba(60,40,140,.08);animation:in .25s ease}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+input,textarea,select{width:100%;padding:12px;border:2px solid var(--br);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit;margin:5px 0}
+input:focus,textarea:focus,select:focus{outline:0;border-color:var(--pr2)}
+textarea{min-height:70px;resize:vertical}
+button{padding:11px 18px;border:0;border-radius:10px;background:var(--pr);color:#fff;font:inherit;font-weight:600;cursor:pointer;transition:transform .1s,filter .1s}
+button:hover{filter:brightness(1.1)}button:active{transform:scale(.97)}
+button.sec{background:var(--br);color:var(--tx)}button.danger{background:#d23b4e}button.sm{padding:6px 11px;font-size:14px}
+button:disabled{opacity:.55;cursor:default}
+.opt{display:flex;gap:8px;align-items:center}.opt input[type=radio]{width:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:560px){.grid{grid-template-columns:1fr}}
+.ans{min-height:92px;font-size:18px;color:#fff;text-align:left;display:flex;align-items:center;gap:14px;overflow-wrap:anywhere}
+.ans::before{font-size:24px}
+.c0{background:#d93d4a}.c0::before{content:"▲"}.c1{background:#2670d9}.c1::before{content:"◆"}
+.c2{background:#b87d00}.c2::before{content:"●"}.c3{background:#23854d}.c3::before{content:"■"}
+.ans.sel{opacity:1;outline:4px solid var(--tx);outline-offset:3px}
+.bar{height:8px;background:var(--br);border-radius:9px;overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--pr),var(--pr2))}
+.bar i.time{background:#e8930c;animation:run linear forwards}
+@keyframes run{from{width:100%}to{width:0}}
+.tm{font-size:28px;font-weight:800;color:var(--pr2)}
+.mut{color:var(--mut);font-size:14px}
+table{width:100%;border-collapse:collapse}td,th{padding:8px 6px;border-bottom:1px solid var(--br);text-align:left;white-space:nowrap}
+.sc{overflow-x:auto}
+td.ok{color:#1faa59;font-weight:700;text-align:center}td.bad{color:#e0475a;font-weight:700;text-align:center}td.sk,td.no{color:var(--mut);text-align:center}
+th.n{text-align:center;padding:8px 3px}
+.pin{font-size:56px;font-weight:800;letter-spacing:6px;color:var(--pr2)}
+h2{margin:8px 0 14px}.warn{color:#d89e00}
+.qi{display:block;max-width:100%;max-height:340px;margin:8px auto;border-radius:10px;background:#fff}h2{white-space:pre-wrap}
+</style>
+</head><body><header><a href="index.html">🎓 Тести ЗАФК</a><span class="sp"></span>🎮 Жива гра</header><main id="app">Завантаження…</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="common.js"></script>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyB78xs4pGj_7TtZ2eVzyFoQ4npLrO5LONQ",
+  authDomain: "quiz-78136.firebaseapp.com",
+  projectId: "quiz-78136",
+  appId: "1:395505698441:web:2895d4d7c7335287016858"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth(), db = firebase.firestore(), FV = firebase.firestore.FieldValue;
+const $ = s => document.querySelector(s), app = $('#app');
+const AV = ['🦊', '🐼', '🐸', '🦁', '🐙', '🦉', '🐯', '🐨', '🚀', '🤖'];
+const pic = q => q.img ? `<img class="qi" src="${E(q.img)}">` : '';
+const top = (list, n, me) => `<table>${[...list].sort((a, b) => b.score - a.score).slice(0, n).map((p, i) => `<tr><td>${['🥇', '🥈', '🥉'][i] || i + 1}</td><td>${p.avatar} ${E(p.name)}${p.id === me ? ' (ви)' : ''}</td><td>${p.streak > 1 ? '🔥' + p.streak : ''}</td><td><b>${p.score}</b></td></tr>`).join('')}</table>`;
+let timer;
+
+const off = auth.onAuthStateChanged(u => {
+  off();
+  const h = location.hash.slice(1);
+  if (h.startsWith('host/')) return host(h.slice(5));
+  if (/^\d{6}$/.test(h)) return player(h).catch(e => app.textContent = 'Помилка: ' + e.message);
+  app.innerHTML = '<div class="card"><h2>Приєднатися до гри</h2><input id="pin" inputmode="numeric" maxlength="6" placeholder="PIN"><button id="go">Далі</button></div>';
+  $('#go').onclick = () => { location.hash = $('#pin').value.trim(); location.reload(); };
+});
+
+async function host(quizId) {
+  if (!auth.currentUser || auth.currentUser.isAnonymous) return app.innerHTML = 'Спочатку увійдіть у <a href="index.html#/t">кабінет</a>.';
+  const quiz = (await db.collection('quizzes').doc(quizId).get()).data();
+  const list = mix(quiz.questions).slice(0, quiz.take || quiz.questions.length).map(splitQ);
+  let pin, ref;
+  do { pin = String(Math.floor(100000 + Math.random() * 900000)); ref = db.collection('live').doc(pin); } while ((await ref.get()).exists);
+  await ref.set({ ownerUid: auth.currentUser.uid, title: quiz.title, idx: -1, phase: 'lobby' });
+  let P = [], idx = -1, phase = 'lobby', subs = [], answered = new Set();
+  const count = () => { const c = $('#cnt'); if (c) c.textContent = `Відповіли: ${answered.size} з ${P.length}`; if (phase === 'q' && P.length && answered.size >= P.length) reveal(); };
+  const lobby = () => {
+    const link = location.href.split('#')[0] + '#' + pin;
+    app.innerHTML = `<div class="card"><h2>${E(quiz.title)}</h2><div class="pin">${pin}</div><div class="mut">${E(link)}</div></div>
+      <div class="card"><h2>${P.map(p => p.avatar + ' ' + E(p.name)).join(' · ') || 'Чекаємо на гравців…'}</h2><button id="go" ${P.length ? '' : 'disabled'}>Почати (${P.length})</button></div>`;
+    $('#go').onclick = next;
+  };
+  ref.collection('players').onSnapshot(s => { P = s.docs.map(d => ({ id: d.id, ...d.data() })); if (phase === 'lobby') lobby(); else count(); });
+  async function next() {
+    if (++idx >= list.length) { phase = 'end'; await ref.update({ phase }); app.innerHTML = `<div class="card"><h2>🏆 Підсумки</h2>${top(P, 100)}</div>`; return; }
+    phase = 'q'; answered = new Set();
+    const q = list[idx].pub;
+    await ref.update({ phase, idx, q, startedAt: FV.serverTimestamp() });
+    app.innerHTML = `<div class="card"><div class="row"><span>${idx + 1}/${list.length}</span><span class="tm" id="tm">${q.time}</span><span id="cnt"></span></div><h2>${E(q.q)}</h2>${pic(q)}
+      ${q.left ? `<p>${q.left.map(E).join('<br>')}</p>` : ''}<div class="grid">${q.options.map((o, n) => `<div class="ans c${n % 4} card">${E(o)}</div>`).join('')}</div><button id="rv">Показати відповідь</button></div>`;
+    $('#rv').onclick = reveal;
+    subs = P.map(p => ref.collection('players').doc(p.id).collection('ans').doc(String(idx)).onSnapshot(a => { if (a.exists) { answered.add(p.id); count(); } }));
+    const end = Date.now() + q.time * 1000;
+    timer = setInterval(() => { const left = Math.ceil((end - Date.now()) / 1000); if ($('#tm')) $('#tm').textContent = Math.max(left, 0); if (left <= 0) reveal(); }, 250);
+    count();
+  }
+  async function reveal() {
+    if (phase !== 'q') return;
+    phase = 'res'; clearInterval(timer); subs.forEach(f => f());
+    const { pub, key } = list[idx], start = (await ref.get()).data().startedAt.toMillis(), batch = db.batch();
+    for (const p of P) {
+      const pr = ref.collection('players').doc(p.id), a = (await pr.collection('ans').doc(String(idx)).get()).data();
+      const el = a ? (a.t.toMillis() - start) / 1000 : 0;
+      const ok = !!a && el <= pub.time + 3 && isRight(pub.type, a.a, key);
+      const streak = ok ? (p.streak || 0) + 1 : 0;
+      const pts = ok ? Math.round(1000 * (1 - .5 * Math.min(1, el / pub.time))) + Math.min(streak - 1, 5) * 100 : 0;
+      Object.assign(p, { score: (p.score || 0) + pts, streak });
+      batch.update(pr, { score: p.score, streak, last: { i: idx, ok, pts } });
+    }
+    await batch.commit();
+    const answer = fmt(pub, key);
+    await ref.update({ phase, answer });
+    app.innerHTML = `<div class="card"><h2>✅ ${E(answer)}</h2></div><div class="card">${top(P, 5)}<p><button id="nx">${idx + 1 < list.length ? 'Далі' : 'Підсумки'}</button></p></div>`;
+    $('#nx').onclick = next;
+  }
+}
+
+async function player(pin) {
+  if (!auth.currentUser) await auth.signInAnonymously();
+  const uid = auth.currentUser.uid, ref = db.collection('live').doc(pin), pr = ref.collection('players').doc(uid);
+  if (!(await ref.get()).exists) return app.textContent = 'Гру не знайдено';
+  if (!(await pr.get()).exists) {
+    await new Promise(done => {
+      app.innerHTML = `<div class="card"><h2>Ваш гравець</h2><input id="nm" maxlength="30" placeholder="Ім’я"><select id="av">${mix(AV).map(a => `<option>${a}</option>`).join('')}</select><button id="go">Увійти</button></div>`;
+      $('#go').onclick = async () => { const name = $('#nm').value.trim(); if (!name) return; await pr.set({ name, avatar: $('#av').value, score: 0, streak: 0 }); done(); };
+    });
+  }
+  let seen = '';
+  ref.onSnapshot(async s => {
+    const d = s.data(), tag = d.phase + d.idx;
+    if (tag === seen) return; seen = tag;
+    const wait = t => app.innerHTML = `<div class="card"><h2>${t}</h2></div>`;
+    if (d.phase === 'lobby') return wait('Ви у грі. Дивіться на екран!');
+    if (d.phase === 'q') {
+      const ans = pr.collection('ans').doc(String(d.idx));
+      if ((await ans.get()).exists) return wait('Відповідь прийнято');
+      app.innerHTML = `<div class="card"><h2>${E(d.q.q)}</h2>${pic(d.q)}<div id="box"></div></div>`;
+      return inputQ(d.q, $('#box'), a => { wait('Відповідь прийнято'); ans.set({ a, t: FV.serverTimestamp() }).catch(() => wait('Час вийшов')); });
+    }
+    const all = (await ref.collection('players').get()).docs.map(x => ({ id: x.id, ...x.data() }));
+    const me = all.find(p => p.id === uid), rank = all.filter(p => p.score > me.score).length + 1;
+    app.innerHTML = `<div class="card"><h2>${d.phase === 'end' ? '🏁 Гру завершено' : me.last?.ok ? `✅ Правильно! +${me.last.pts}` : `❌ Правильна відповідь: ${E(d.answer)}`}</h2><p>${me.avatar} Місце ${rank} · ${me.score} балів</p>${top(all, 5, uid)}</div>`;
+  });
+}
+</script></body></html>
