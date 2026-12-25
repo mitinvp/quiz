@@ -5,36 +5,43 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Тести ЗАФК</title>
 <style>
-:root{--bg:#f4f1fb;--card:#fff;--tx:#1f1b2e;--mut:#6b6580;--pr:#6c3fd1;--br:#e3ddf3}
-@media(prefers-color-scheme:dark){:root{--bg:#16131f;--card:#211d2f;--tx:#eeeaf8;--mut:#a39cbb;--br:#352f4a}}
+:root{--bg:#f5f3fc;--card:#fff;--tx:#1d1930;--mut:#6b6684;--pr:#5b36d6;--pr2:#9a4dea;--br:#e6e1f6}
+@media(prefers-color-scheme:dark){:root{--bg:#13111c;--card:#1e1b2b;--tx:#efecfa;--mut:#a29cbd;--br:#322d48}}
 *{box-sizing:border-box}
-body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
-header{display:flex;gap:12px;align-items:center;padding:12px 20px;background:var(--pr);color:#fff;flex-wrap:wrap}
-header a{color:#fff;text-decoration:none;font-weight:600}
-header .sp{flex:1}
-main{max-width:900px;margin:0 auto;padding:20px 14px 60px}
-.card{background:var(--card);border:1px solid var(--br);border-radius:14px;padding:16px;margin-bottom:14px}
+body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--tx);min-height:100vh}
+header{display:flex;gap:12px;align-items:center;padding:14px 22px;background:linear-gradient(120deg,var(--pr),var(--pr2));color:#fff;flex-wrap:wrap}
+header a{color:#fff;text-decoration:none;font-weight:700}header .sp{flex:1}
+main{max-width:920px;margin:0 auto;padding:24px 14px 60px}
+.card{background:var(--card);border:1px solid var(--br);border-radius:18px;padding:20px;margin-bottom:14px;box-shadow:0 6px 24px rgba(60,40,140,.08);animation:in .25s ease}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
-input,textarea,select{width:100%;padding:10px;border:1px solid var(--br);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;margin:4px 0}
+input,textarea,select{width:100%;padding:12px;border:2px solid var(--br);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit;margin:5px 0}
+input:focus,textarea:focus,select:focus{outline:0;border-color:var(--pr2)}
 textarea{min-height:70px;resize:vertical}
-button{padding:10px 16px;border:0;border-radius:8px;background:var(--pr);color:#fff;font:inherit;font-weight:600;cursor:pointer}
-button.sec{background:var(--br);color:var(--tx)}button.danger{background:#d23b4e}button.sm{padding:5px 10px;font-size:14px}
-button:disabled{opacity:.6;cursor:default}
+button{padding:11px 18px;border:0;border-radius:10px;background:var(--pr);color:#fff;font:inherit;font-weight:600;cursor:pointer;transition:transform .1s,filter .1s}
+button:hover{filter:brightness(1.1)}button:active{transform:scale(.97)}
+button.sec{background:var(--br);color:var(--tx)}button.danger{background:#d23b4e}button.sm{padding:6px 11px;font-size:14px}
+button:disabled{opacity:.55;cursor:default}
 .opt{display:flex;gap:8px;align-items:center}.opt input[type=radio]{width:auto}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:560px){.grid{grid-template-columns:1fr}}
-.ans{padding:22px 12px;font-size:18px;color:#fff}
-.c0{background:#e2483d}.c1{background:#2f7de1}.c2{background:#d89e00}.c3{background:#2e9d5b}
-.ans.sel{outline:5px solid #fff;box-shadow:0 0 0 8px var(--pr)}
-.tm{font-size:26px;font-weight:800;color:var(--pr)}
+.ans{min-height:92px;font-size:18px;color:#fff;text-align:left;display:flex;align-items:center;gap:14px;overflow-wrap:anywhere}
+.ans::before{font-size:24px}
+.c0{background:#d93d4a}.c0::before{content:"▲"}.c1{background:#2670d9}.c1::before{content:"◆"}
+.c2{background:#b87d00}.c2::before{content:"●"}.c3{background:#23854d}.c3::before{content:"■"}
+.ans.sel{opacity:1;outline:4px solid var(--tx);outline-offset:3px}
+.bar{height:8px;background:var(--br);border-radius:9px;overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--pr),var(--pr2))}
+.bar i.time{background:#e8930c;animation:run linear forwards}
+@keyframes run{from{width:100%}to{width:0}}
+.tm{font-size:28px;font-weight:800;color:var(--pr2)}
 .mut{color:var(--mut);font-size:14px}
-table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid var(--br);text-align:left;white-space:nowrap}
+table{width:100%;border-collapse:collapse}td,th{padding:8px 6px;border-bottom:1px solid var(--br);text-align:left;white-space:nowrap}
 .sc{overflow-x:auto}
-td.ok{color:#1faa59;font-weight:700;text-align:center}td.bad{color:#d23b4e;font-weight:700;text-align:center}td.sk,td.no{color:var(--mut);text-align:center}
-th.n{text-align:center;padding:6px 3px}
-.pin{font-size:42px;font-weight:800;letter-spacing:4px;color:var(--pr)}
-h2{margin:8px 0 14px}
-.warn{color:#d89e00}
+td.ok{color:#1faa59;font-weight:700;text-align:center}td.bad{color:#e0475a;font-weight:700;text-align:center}td.sk,td.no{color:var(--mut);text-align:center}
+th.n{text-align:center;padding:8px 3px}
+.pin{font-size:56px;font-weight:800;letter-spacing:6px;color:var(--pr2)}
+h2{margin:8px 0 14px}.warn{color:#d89e00}
 </style>
 </head>
 <body>
@@ -62,6 +69,14 @@ const app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const perm = (seed, n, on) => {
+  const a = [...Array(n).keys()]; if (!on) return a;
+  let h = 2166136261; for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  for (let i = n - 1; i > 0; i--) { h = (Math.imul(h ^ (h >>> 15), 2246822507) + i) | 0; const j = (h >>> 0) % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+};
+let scale = 12;
+const mark = p => scale === 12 ? Math.max(1, Math.round(p * 12)) : p >= .9 ? 5 : p >= .75 ? 4 : p >= .6 ? 3 : 2;
 let user = null, ready = false, unsub = null, timer = null, Q = null, QID = null;
 const isTeacher = () => !!user && !user.isAnonymous;
 
@@ -135,6 +150,7 @@ async function cabinet() {
       (quizzes.map(d => `<div class="card row"><div><b>${esc(d.data().title)}</b><div class="mut">${d.data().questions.length} питань</div></div>
         <div><button class="sm" onclick="launch('${d.id}')">▶ Провести тест</button>
         <button class="sm sec" onclick="location.hash='/t/edit/${d.id}'">Редагувати</button>
+        <button class="sm sec" onclick="copyQuiz('${d.id}')">Копія</button>
         <button class="sm danger" onclick="delQuiz('${d.id}')">✕</button></div></div>`).join('') || '<p class="mut">Тестів ще немає.</p>') +
       `<h2>Проведені тести</h2>` +
       (games.map(d => `<div class="card row"><div><b>${esc(d.data().title)}</b> <span class="mut">PIN ${d.id} · ${d.data().status === 'open' ? 'відкрито' : 'закрито'}</span></div>
@@ -146,6 +162,11 @@ async function cabinet() {
 async function delQuiz(id) {
   if (!confirm('Видалити тест?')) return;
   await db.collection('quizzes').doc(id).delete(); cabinet();
+}
+async function copyQuiz(id) {
+  const q = (await db.collection('quizzes').doc(id).get()).data();
+  await db.collection('quizzes').add({ ...q, title: q.title + ' (копія)', createdAt: FV.serverTimestamp() });
+  cabinet();
 }
 async function launch(id) {
   const q = (await db.collection('quizzes').doc(id).get()).data();
@@ -159,7 +180,7 @@ async function launch(id) {
   await gr.set({
     ownerUid: user.uid, quizId: id, title: q.title,
     questions: q.questions.map(({ q, options, time }) => ({ q, options, time })),
-    status: 'open', reveal: false, createdAt: FV.serverTimestamp()
+    status: 'open', reveal: false, shuffle: true, createdAt: FV.serverTimestamp()
   });
   // Ключ — окремо, читає лише викладач (учні — тільки після reveal)
   await gr.collection('secret').doc('key').set({ correct: q.questions.map(x => x.correct) });
@@ -229,19 +250,20 @@ function dash(pin) {
   let raf;
   const draw = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(render); };
 
-  function grade(p, answers) {
+  function grade(p, answers, id) {
+    const order = perm(id + pin, G.questions.length, G.shuffle);
     const N = G.questions.length, by = {};
     answers.forEach(x => by[x.i] = x);
     let ok = 0, late = 0, prev = p.startedAt?.toMillis?.() || 0;
-    const t0 = prev, cells = [];
+    const t0 = prev, cells = Array(N).fill('no');
     for (let i = 0; i < N; i++) {
-      const x = by[i];
-      if (!x) { cells.push('no'); continue; }
+      const x = by[i], k = order[i];
+      if (!x) continue;
       const t = x.t?.toMillis?.() || prev;
-      if (x.choice < 0) cells.push('sk');
-      else if (key && x.choice === key[i]) { ok++; cells.push('ok'); }
-      else cells.push(key ? 'bad' : 'no');
-      if (prev && (t - prev) / 1000 > G.questions[i].time + GRACE) late++;
+      if (x.choice < 0) cells[k] = 'sk';
+      else if (key && x.choice === key[k]) { ok++; cells[k] = 'ok'; }
+      else cells[k] = key ? 'bad' : 'no';
+      if (prev && (t - prev) / 1000 > G.questions[k].time + GRACE) late++;
       prev = t;
     }
     return { ok, late, done: answers.length, cells, spent: prev - t0 };
@@ -251,7 +273,7 @@ function dash(pin) {
     if (!G) return;
     const N = G.questions.length;
     const link = location.origin + location.pathname + '#/play/' + pin;
-    const rows = Object.keys(P).map(id => ({ id, p: P[id], g: grade(P[id], A[id] || []) }))
+    const rows = Object.keys(P).map(id => ({ id, p: P[id], g: grade(P[id], A[id] || [], id) }))
       .sort((a, b) => a.p.name.localeCompare(b.p.name, 'uk'));
     const qstat = G.questions.map((_, i) => {
       const r = rows.filter(x => x.g.cells[i] !== 'no'); if (!r.length) return '—';
@@ -264,17 +286,18 @@ function dash(pin) {
       <button class="sm sec" id="rv">${G.reveal ? 'Сховати відповіді від учнів' : 'Показати учням відповіді'}</button>
       <button class="sm sec" id="csv">CSV</button> <button class="sm danger" id="del">Видалити</button></span></div></div>
       ${key ? '' : `<div class="card warn">Ключ відповідей недоступний ${esc(keyErr)}</div>`}
-      <div class="card sc"><table><tr><th>Учень</th><th>Пройдено</th><th>Вірно</th><th>%</th><th>Час</th><th title="Відповіді, що надійшли пізніше за ліміт часу">⚠</th>
+      <div class="card sc"><label class="mut">Шкала оцінювання <select id="sc" style="width:auto"><option value="12" ${scale === 12 ? 'selected' : ''}>12-бальна</option><option value="5" ${scale === 5 ? 'selected' : ''}>5-бальна</option></select></label><table><tr><th>Учень</th><th>Пройдено</th><th>Вірно</th><th>%</th><th>Оцінка</th><th>Час</th><th title="Відповіді, що надійшли пізніше за ліміт часу">⚠</th>
       ${G.questions.map((q, i) => `<th class="n" title="${esc(q.q)}">${i + 1}</th>`).join('')}</tr>
-      ${rows.map(x => `<tr><td>${esc(x.p.name)}${x.p.finished ? '' : ' <span class="mut">…</span>'}</td><td>${x.g.done}/${N}</td><td>${x.g.ok}</td><td><b>${Math.round(100 * x.g.ok / N)}%</b></td><td>${mmss(x.g.spent)}</td><td>${x.g.late || ''}</td>
+      ${rows.map(x => `<tr><td>${esc(x.p.name)}${x.p.finished ? '' : ' <span class="mut">…</span>'}</td><td>${x.g.done}/${N}</td><td>${x.g.ok}</td><td>${Math.round(100 * x.g.ok / N)}%</td><td><b>${mark(x.g.ok / N)}</b></td><td>${mmss(x.g.spent)}</td><td>${x.g.late || ''}</td>
         ${x.g.cells.map(c => `<td class="${c}">${{ ok: '✓', bad: '✗', sk: '–', no: '·' }[c]}</td>`).join('')}</tr>`).join('')}
-      <tr><td colspan="6"><b>% вірних по питанню</b></td>${qstat.map(s => `<td class="no" style="font-size:12px">${s}</td>`).join('')}</tr></table>
+      <tr><td colspan="7"><b>% вірних по питанню</b></td>${qstat.map(s => `<td class="no" style="font-size:12px">${s}</td>`).join('')}</tr></table>
       <div class="mut" style="margin-top:8px">✓ вірно · ✗ невірно · – без відповіді (вийшов час) · · не дійшов. ⚠ — кількість відповідей, що прийшли пізніше за час питання (+${GRACE} с); бали за них не знімаються, рішення за вами.</div></div>`;
     $('#st').onclick = () => gr.update({ status: G.status === 'open' ? 'closed' : 'open' });
     $('#rv').onclick = () => gr.update({ reveal: !G.reveal });
+    $('#sc').onchange = e => { scale = +e.target.value; render(); };
     $('#csv').onclick = () => {
-      const head = ['Учень', 'Пройдено', 'Вірно', '%', 'Час', 'Затримки', ...G.questions.map((_, i) => 'Q' + (i + 1))];
-      const body = rows.map(x => [x.p.name, x.g.done, x.g.ok, Math.round(100 * x.g.ok / N), mmss(x.g.spent), x.g.late,
+      const head = ['Учень', 'Пройдено', 'Вірно', '%', 'Оцінка', 'Час', 'Затримки', ...G.questions.map((_, i) => 'Q' + (i + 1))];
+      const body = rows.map(x => [x.p.name, x.g.done, x.g.ok, Math.round(100 * x.g.ok / N), mark(x.g.ok / N), mmss(x.g.spent), x.g.late,
         ...x.g.cells.map(c => ({ ok: 1, bad: 0, sk: '', no: '' }[c]))]);
       const csv = '\ufeff' + [head, ...body].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
@@ -340,7 +363,7 @@ async function play(pin) {
     const done0 = await pr.collection('answers').get();
     const ans = []; done0.docs.forEach(d => ans[+d.id] = d.data().choice);
     let i = done0.size, finished = ps.data().finished;
-    const Qs = G.questions, N = Qs.length;
+    const Qs = G.questions, N = Qs.length, qo = perm(uid + pin, N, G.shuffle);
 
     const saveAns = async (k, choice) => {
       const ref = pr.collection('answers').doc(String(k));
@@ -360,9 +383,10 @@ async function play(pin) {
 
     const show = () => {
       if (i >= N || G.status !== 'open') return finish();
-      const q = Qs[i], t0 = Date.now(); let done = false;
+      const q = Qs[qo[i]], t0 = Date.now(); let done = false;
       const order = shuffle(q.options.map((_, j) => j)); // у кожного учня порядок варіантів свій
-      app.innerHTML = `<div class="card"><div class="row"><span>${i + 1}/${N}</span><span id="tm" class="tm">${q.time}</span><span class="mut">${esc(sessionStorage.getItem('name') || '')}</span></div>
+      app.innerHTML = `<div class="card"><div class="row"><span>${i + 1}/${N}</span><span id="tm" class="tm">${q.time}</span><span class="mut">${esc(ps.data().name)}</span></div>
+        <div class="bar"><i style="width:${100 * i / N}%"></i></div><div class="bar"><i class="time" style="animation-duration:${q.time}s"></i></div>
         <h2>${esc(q.q)}</h2><div class="grid">${order.map((j, n) => `<button class="ans c${n % 4}" data-j="${j}">${esc(q.options[j])}</button>`).join('')}</div></div>`;
       const answer = async j => {
         if (done) return; done = true; clearInterval(timer);
@@ -391,7 +415,7 @@ async function play(pin) {
           const key = (await gr.collection('secret').doc('key').get()).data().correct;
           let ok = 0;
           const rows = Qs.map((q, k) => {
-            const c = ans[k], good = c === key[k]; if (good) ok++;
+            const c = ans[qo.indexOf(k)], good = c === key[k]; if (good) ok++;
             return `<tr><td>${k + 1}. ${esc(q.q)}</td><td class="${good ? 'ok' : 'bad'}">${good ? '✓' : '✗'}</td>
               <td>${c >= 0 && c != null ? esc(q.options[c]) : '—'}</td><td>${esc(q.options[key[k]])}</td></tr>`;
           }).join('');
