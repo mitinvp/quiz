@@ -94,7 +94,7 @@ window.addEventListener('hashchange', () => ready && route());
 function renderTop() {
   $('#top').innerHTML = `<a href="#/">🎓 Тести ЗАФК</a><span class="sp"></span>` +
     (isTeacher()
-      ? `<a href="#/t">Кабінет</a><span style="color:#e6dcff">${esc(user.displayName || user.email)}</span><button class="sm sec" onclick="auth.signOut()">Вийти</button>`
+      ? `${user.email === ADMIN ? '<a href="#/t/admin">Адмін</a>' : ''}<a href="#/t">Кабінет</a><span style="color:#e6dcff">${esc(user.displayName || user.email)}</span><button class="sm sec" onclick="auth.signOut()">Вийти</button>`
       : `<a href="#/t">Для викладача</a>`);
 }
 
@@ -106,6 +106,7 @@ function route() {
   if (p[1] === 't') {
     if (!isTeacher()) return login();
     if (!p[2]) return cabinet();
+    if (p[2] === 'admin') return admin();
     if (p[2] === 'edit') return editor(p[3]);
     if (p[2] === 'group') return groupEdit(p[3]);
     if (p[2] === 'launch') return pickGroup(p[3]);
@@ -142,14 +143,61 @@ async function googleLogin() {
   catch (e) { alert('Помилка входу: ' + e.message); }
 }
 
+const ADMIN = 'mitin@zac.org.ua';
+function saveFile(name, text, type) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type })); a.download = name; a.click();
+}
+async function noAccess(err) {
+  const email = user.email.toLowerCase();
+  const t = await db.collection('teachers').doc(email).get().catch(() => null);
+  if (t && t.exists) return app.innerHTML = `<div class="card">Помилка: ${esc(err.message)}<br>Перевірте, чи опубліковані нові правила.</div>`;
+  app.innerHTML = `<div class="card"><h2>Кабінет ще не відкрито</h2><p>${esc(email)}</p><button id="ask">Подати заявку викладача</button></div>`;
+  $('#ask').onclick = async () => {
+    try { await db.collection('requests').doc(email).set({ name: user.displayName || email }); app.innerHTML = '<div class="card"><h2>Заявку подано ✅</h2>Після схвалення оновіть сторінку.</div>'; }
+    catch (e) { alert('Не вдалося: ' + e.message); }
+  };
+}
+async function admin() {
+  if (user.email !== ADMIN) return location.hash = '/t';
+  const T = db.collection('teachers'), R = db.collection('requests');
+  const [rq, tc] = await Promise.all([R.get(), T.get()]);
+  const line = (d, btns) => `<div class="row" style="margin:6px 0"><span>${esc(d.data().name)} <span class="mut">${esc(d.id)}</span></span><span>${btns}</span></div>`;
+  app.innerHTML = `<div class="card"><h2>Заявки (${rq.size})</h2>${rq.docs.map(d => line(d, `<button class="sm" data-ok="${esc(d.id)}">Схвалити</button> <button class="sm danger" data-no="${esc(d.id)}">Відхилити</button>`)).join('') || '<p class="mut">Немає</p>'}</div>
+    <div class="card"><h2>Викладачі (${tc.size})</h2>${tc.docs.map(d => line(d, d.id === ADMIN ? '' : `<button class="sm danger" data-del="${esc(d.id)}">✕</button>`)).join('')}</div>
+    <div class="card"><b>Додати списком</b><textarea id="bulk" placeholder="email, по одному в рядку"></textarea><button id="add">Додати</button></div>`;
+  const each = (attr, fn) => app.querySelectorAll(`[data-${attr}]`).forEach(b => b.onclick = async () => { await fn(b.dataset[attr]); admin(); });
+  each('ok', async id => { await T.doc(id).set({ name: rq.docs.find(d => d.id === id).data().name }); await R.doc(id).delete(); });
+  each('no', id => R.doc(id).delete());
+  each('del', async id => { if (confirm('Закрити доступ ' + id + '?')) await T.doc(id).delete(); });
+  $('#add').onclick = async () => {
+    const list = $('#bulk').value.toLowerCase().split(/[\s,;]+/).filter(x => /^[^@\/]+@[^@\/]+\.[^@\/]+$/.test(x));
+    for (const e of list) await T.doc(e).set({ name: e.split('@')[0] }, { merge: true });
+    admin();
+  };
+}
+function resultCards(docs) {
+  return '<h2>Результати ігор</h2>' + (docs.sort((a, b) => (b.data().createdAt?.seconds || 0) - (a.data().createdAt?.seconds || 0)).map(d => {
+    const x = d.data();
+    return `<div class="card row"><div><b>${esc(x.title)}</b> <span class="mut">${x.createdAt?.toDate().toLocaleString('uk') || ''} · ${x.players.length} гравців</span></div>
+      <div><button class="sm sec" onclick="gameCsv('${d.id}')">CSV</button> <button class="sm danger" onclick="gameDel('${d.id}')">✕</button></div></div>`;
+  }).join('') || '<p class="mut">Ще немає.</p>');
+}
+async function gameCsv(id) {
+  const x = (await db.collection('results').doc(id).get()).data();
+  const rows = [['Місце', 'Гравець', 'Вірно', 'Питань', 'Бали'], ...x.players.map((p, i) => [i + 1, p.name, p.correct, x.total, p.score])];
+  saveFile('game-' + x.pin + '.csv', rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n'), 'text/csv');
+}
+async function gameDel(id) { if (confirm('Видалити результат гри?')) { await db.collection('results').doc(id).delete(); cabinet(); } }
+
 // ---------- Кабінет ----------
 async function cabinet() {
   app.innerHTML = 'Завантаження…';
   try {
-    const [qs, gs, grs] = await Promise.all([
+    const [qs, gs, grs, res] = await Promise.all([
       db.collection('quizzes').where('ownerUid', '==', user.uid).get(),
       db.collection('games').where('ownerUid', '==', user.uid).get(),
-      db.collection('groups').where('ownerUid', '==', user.uid).get().catch(() => ({ docs: [] }))
+      db.collection('groups').where('ownerUid', '==', user.uid).get().catch(() => ({ docs: [] })),
+      db.collection('results').where('ownerUid', '==', user.uid).get().catch(() => ({ docs: [] }))
     ]);
     const ms = d => d.data().createdAt?.toMillis?.() || 0;
     const quizzes = qs.docs.sort((a, b) => ms(b) - ms(a));
@@ -166,9 +214,9 @@ async function cabinet() {
         <button class="sm sec" onclick="location.hash='/t/game/${d.id}'">Результати</button></div>`).join('') || '<p class="mut">Тестів ще не проводили.</p>') +
       `<div class="row"><h2>Мої групи</h2><button onclick="location.hash='/t/group/new'">+ Група</button></div>` +
       grs.docs.map(d => `<div class="card row"><div><b>${esc(d.data().name)}</b> <span class="mut">${d.data().students.length} студентів</span></div>
-        <button class="sm sec" onclick="location.hash='/t/group/${d.id}'">Редагувати</button></div>`).join('');
+        <button class="sm sec" onclick="location.hash='/t/group/${d.id}'">Редагувати</button></div>`).join('') + resultCards(res.docs);
   } catch (e) {
-    app.innerHTML = `<div class="card">Немає доступу: ${esc(e.message)}<br><span class="mut">Перевірте, що ви увійшли з дозволеної адреси.</span></div>`;
+    noAccess(e);
   }
 }
 async function delQuiz(id) {
@@ -385,7 +433,7 @@ function dash(pin) {
       <div class="row" style="margin-top:10px"><span>${G.status === 'open' ? '🟢 Відкрито' : '🔴 Закрито'} · учасників: ${rows.length}</span>
       <span><button class="sm sec" id="st">${G.status === 'open' ? 'Закрити тест' : 'Відкрити знову'}</button>
       <button class="sm sec" id="rv">${G.reveal ? 'Сховати відповіді від учнів' : 'Показати учням відповіді'}</button>
-      <button class="sm sec" id="csv">CSV</button> <button class="sm danger" id="del">Видалити</button></span></div></div>
+      <button class="sm sec" id="doc">Відомість Word</button> <button class="sm sec" id="csv">CSV</button> <button class="sm danger" id="del">Видалити</button></span></div></div>
       ${rosterHtml}${key ? '' : `<div class="card warn">Ключ відповідей недоступний ${esc(keyErr)}</div>`}
       <div class="card sc"><label class="mut">Шкала оцінювання <select id="sc" style="width:auto"><option value="12" ${scale === 12 ? 'selected' : ''}>12-бальна</option><option value="5" ${scale === 5 ? 'selected' : ''}>5-бальна</option></select></label><table><tr><th>Учень</th><th>Пройдено</th><th>Вірно</th><th>%</th><th>Оцінка</th><th>Час</th><th title="Відповіді, що надійшли пізніше за ліміт часу">⚠</th>
       ${G.questions.map((q, i) => `<th class="n" title="${esc(q.q)}">${i + 1}</th>`).join('')}</tr>
@@ -396,6 +444,16 @@ function dash(pin) {
     $('#st').onclick = () => gr.update({ status: G.status === 'open' ? 'closed' : 'open' });
     $('#rv').onclick = () => gr.update({ reveal: !G.reveal });
     $('#sc').onchange = e => { scale = +e.target.value; render(); };
+    $('#doc').onclick = () => {
+      const date = (G.createdAt?.toDate() || new Date()).toLocaleDateString('uk');
+      const list = [...rows.map(x => [x.p.name, `${x.g.ok} з ${x.g.total}`, Math.round(100 * x.g.ok / x.g.total), mark(x.g.ok / x.g.total)]),
+        ...absent.map(n => [n, '—', '—', 'не проходив'])].sort((a, b) => a[0].localeCompare(b[0], 'uk'));
+      saveFile(`vidomist-${pin}.doc`, `<html><head><meta charset="utf-8"><style>body{font-family:'Times New Roman';font-size:14pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #000;padding:3pt 6pt}p.c{text-align:center}</style></head><body>
+        <p class="c">Запорізький авіаційний фаховий коледж ім. О. Г. Івченка</p><p class="c"><b>Відомість результатів тестування</b></p>
+        <p>Тема: ${esc(G.title)}<br>Група: ${esc(G.groupName || '________')}<br>Дата: ${date}<br>Шкала: ${scale}-бальна</p>
+        <table><tr><th>№</th><th>Прізвище та ім’я</th><th>Вірно</th><th>%</th><th>Оцінка</th></tr>${list.map((r, i) => `<tr><td>${i + 1}</td>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table>
+        <p><br>Викладач: ______________ ${esc(user.displayName || '')}</p></body></html>`, 'application/msword');
+    };
     $('#csv').onclick = () => {
       const head = ['Учень', 'Пройдено', 'Вірно', '%', 'Оцінка', 'Час', 'Затримки', ...G.questions.map((_, i) => 'Q' + (i + 1))];
       const body = rows.map(x => [x.p.name, x.g.done, x.g.ok, Math.round(100 * x.g.ok / x.g.total), mark(x.g.ok / x.g.total), mmss(x.g.spent), x.g.late,

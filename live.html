@@ -76,7 +76,7 @@ async function host(quizId) {
   let pin, ref;
   do { pin = String(Math.floor(100000 + Math.random() * 900000)); ref = db.collection('live').doc(pin); } while ((await ref.get()).exists);
   await ref.set({ ownerUid: auth.currentUser.uid, title: quiz.title, idx: -1, phase: 'lobby' });
-  let P = [], idx = -1, phase = 'lobby', subs = [], answered = new Set();
+  let played = 0, P = [], idx = -1, phase = 'lobby', subs = [], answered = new Set();
   const count = () => { const c = $('#cnt'); if (c) c.textContent = `Відповіли: ${answered.size} з ${P.length}`; if (phase === 'q' && P.length && answered.size >= P.length) reveal(); };
   const lobby = () => {
     const link = location.href.split('#')[0] + '#' + pin;
@@ -86,7 +86,10 @@ async function host(quizId) {
   };
   ref.collection('players').onSnapshot(s => { P = s.docs.map(d => ({ id: d.id, ...d.data() })); if (phase === 'lobby') lobby(); else count(); });
   async function next() {
-    if (++idx >= list.length) { phase = 'end'; await ref.update({ phase }); app.innerHTML = `<div class="card"><h2>🏆 Підсумки</h2>${top(P, 100)}</div>`; return; }
+    if (++idx >= list.length) { phase = 'end'; await ref.update({ phase });
+      db.collection('results').add({ ownerUid: auth.currentUser.uid, title: quiz.title, pin, total: played, createdAt: FV.serverTimestamp(),
+        players: [...P].sort((a, b) => b.score - a.score).map(p => ({ name: p.name, score: p.score || 0, correct: p.correct || 0 })) })
+        .catch(e => alert('Результати не збережено: ' + e.message)); app.innerHTML = `<div class="card"><h2>🏆 Підсумки</h2>${top(P, 100)}</div>`; return; }
     phase = 'q'; answered = new Set();
     const q = list[idx].pub;
     await ref.update({ phase, idx, q, startedAt: FV.serverTimestamp() });
@@ -108,14 +111,16 @@ async function host(quizId) {
       const ok = !!a && el <= pub.time + 3 && isRight(pub.type, a.a, key);
       const streak = ok ? (p.streak || 0) + 1 : 0;
       const pts = ok ? Math.round(1000 * (1 - .5 * Math.min(1, el / pub.time))) + Math.min(streak - 1, 5) * 100 : 0;
-      Object.assign(p, { score: (p.score || 0) + pts, streak });
-      batch.update(pr, { score: p.score, streak, last: { i: idx, ok, pts } });
+      Object.assign(p, { score: (p.score || 0) + pts, streak, correct: (p.correct || 0) + (ok ? 1 : 0) });
+      batch.update(pr, { score: p.score, streak, correct: p.correct, last: { i: idx, ok, pts } });
     }
     await batch.commit();
+    played++;
     const answer = fmt(pub, key);
     await ref.update({ phase, answer });
-    app.innerHTML = `<div class="card"><h2>✅ ${E(answer)}</h2></div><div class="card">${top(P, 5)}<p><button id="nx">${idx + 1 < list.length ? 'Далі' : 'Підсумки'}</button></p></div>`;
+    app.innerHTML = `<div class="card"><h2>✅ ${E(answer)}</h2></div><div class="card">${top(P, 5)}<p><button id="nx">${idx + 1 < list.length ? 'Далі' : 'Підсумки'}</button>${idx + 1 < list.length ? ' <button class="sec" id="stop">Завершити гру</button>' : ''}</p></div>`;
     $('#nx').onclick = next;
+    if ($('#stop')) $('#stop').onclick = () => { idx = list.length - 1; next(); };
   }
 }
 
