@@ -42,6 +42,7 @@ td.ok{color:#1faa59;font-weight:700;text-align:center}td.bad{color:#e0475a;font-
 th.n{text-align:center;padding:8px 3px}
 .pin{font-size:56px;font-weight:800;letter-spacing:6px;color:var(--pr2)}
 h2{margin:8px 0 14px}.warn{color:#d89e00}
+.qi{display:block;max-width:100%;max-height:340px;margin:8px auto;border-radius:10px;background:#fff}h2{white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -51,6 +52,8 @@ h2{margin:8px 0 14px}.warn{color:#d89e00}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 // ====== ВСТАВТЕ СВІЙ firebaseConfig (Firebase Console → Project settings → Web app) ======
 const firebaseConfig = {
@@ -103,6 +106,8 @@ function route() {
     if (!isTeacher()) return login();
     if (!p[2]) return cabinet();
     if (p[2] === 'edit') return editor(p[3]);
+    if (p[2] === 'group') return groupEdit(p[3]);
+    if (p[2] === 'launch') return pickGroup(p[3]);
     if (p[2] === 'game') return dash(p[3]);
   }
   if (p[1] === 'play') return play(p[2]);
@@ -113,13 +118,14 @@ function route() {
 function home() {
   app.innerHTML = `<div class="card"><h2>Пройти тест</h2>
     <input id="pin" inputmode="numeric" maxlength="6" placeholder="PIN тесту (6 цифр)">
-    <input id="nm" maxlength="40" placeholder="Прізвище та ім’я" value="${esc(sessionStorage.getItem('name') || '')}">
+    <input id="nm" maxlength="40" placeholder="Прізвище та ім’я (якщо без списку групи)" value="${esc(sessionStorage.getItem('name') || '')}">
     <button onclick="joinGame()">Почати</button></div>
     <p class="mut">Викладач? Увійдіть у <a href="#/t">кабінет</a>.</p>`;
 }
 function joinGame() {
   const pin = $('#pin').value.trim(), nm = $('#nm').value.trim();
-  if (!/^\d{6}$/.test(pin) || !nm) return alert('Введіть PIN (6 цифр) та прізвище з іменем');
+  if (!/^\d{6}$/.test(pin) ) return alert('Введіть PIN (6 цифр)');
+  sessionStorage.removeItem('n' + pin);
   sessionStorage.setItem('name', nm);
   location.hash = '/play/' + pin;
 }
@@ -139,22 +145,26 @@ async function googleLogin() {
 async function cabinet() {
   app.innerHTML = 'Завантаження…';
   try {
-    const [qs, gs] = await Promise.all([
+    const [qs, gs, grs] = await Promise.all([
       db.collection('quizzes').where('ownerUid', '==', user.uid).get(),
-      db.collection('games').where('ownerUid', '==', user.uid).get()
+      db.collection('games').where('ownerUid', '==', user.uid).get(),
+      db.collection('groups').where('ownerUid', '==', user.uid).get().catch(() => ({ docs: [] }))
     ]);
     const ms = d => d.data().createdAt?.toMillis?.() || 0;
     const quizzes = qs.docs.sort((a, b) => ms(b) - ms(a));
     const games = gs.docs.sort((a, b) => ms(b) - ms(a)).slice(0, 20);
     app.innerHTML = `<div class="row"><h2>Мої тести</h2><button onclick="location.hash='/t/edit/new'">+ Новий тест</button></div>` +
       (quizzes.map(d => `<div class="card row"><div><b>${esc(d.data().title)}</b><div class="mut">${d.data().questions.length} питань</div></div>
-        <div><button class="sm" onclick="launch('${d.id}')">▶ Провести тест</button>
+        <div><button class="sm" onclick="location.hash='/t/launch/${d.id}'">▶ Провести тест</button>
         <button class="sm sec" onclick="location.hash='/t/edit/${d.id}'">Редагувати</button>
         <button class="sm sec" onclick="copyQuiz('${d.id}')">Копія</button>
         <button class="sm danger" onclick="delQuiz('${d.id}')">✕</button></div></div>`).join('') || '<p class="mut">Тестів ще немає.</p>') +
       `<h2>Проведені тести</h2>` +
       (games.map(d => `<div class="card row"><div><b>${esc(d.data().title)}</b> <span class="mut">PIN ${d.id} · ${d.data().status === 'open' ? 'відкрито' : 'закрито'}</span></div>
-        <button class="sm sec" onclick="location.hash='/t/game/${d.id}'">Результати</button></div>`).join('') || '<p class="mut">Тестів ще не проводили.</p>');
+        <button class="sm sec" onclick="location.hash='/t/game/${d.id}'">Результати</button></div>`).join('') || '<p class="mut">Тестів ще не проводили.</p>') +
+      `<div class="row"><h2>Мої групи</h2><button onclick="location.hash='/t/group/new'">+ Група</button></div>` +
+      grs.docs.map(d => `<div class="card row"><div><b>${esc(d.data().name)}</b> <span class="mut">${d.data().students.length} студентів</span></div>
+        <button class="sm sec" onclick="location.hash='/t/group/${d.id}'">Редагувати</button></div>`).join('');
   } catch (e) {
     app.innerHTML = `<div class="card">Немає доступу: ${esc(e.message)}<br><span class="mut">Перевірте, що ви увійшли з дозволеної адреси.</span></div>`;
   }
@@ -168,7 +178,28 @@ async function copyQuiz(id) {
   await db.collection('quizzes').add({ ...q, title: q.title + ' (копія)', createdAt: FV.serverTimestamp() });
   cabinet();
 }
-async function launch(id) {
+async function groupEdit(id) {
+  const d = id === 'new' ? null : (await db.collection('groups').doc(id).get()).data();
+  app.innerHTML = `<div class="card"><h2>Група</h2><input id="gn" placeholder="Назва групи" value="${esc(d?.name)}">
+    <textarea id="gs" style="min-height:300px" placeholder="Прізвище та ім’я, по одному в рядку (можна вставити з Excel)">${esc(d?.students.join('\n'))}</textarea>
+    <button id="gsave">Зберегти</button> ${d ? '<button class="danger" id="gdel">Видалити</button>' : ''}</div>`;
+  const col = db.collection('groups');
+  $('#gsave').onclick = async () => {
+    const name = $('#gn').value.trim();
+    const students = [...new Set($('#gs').value.split('\n').map(x => x.replace(/\s+/g, ' ').trim().slice(0, 40).trim()).filter(Boolean))];
+    if (!name || !students.length) return alert('Вкажіть назву та список');
+    try { await (id === 'new' ? col.doc() : col.doc(id)).set({ ownerUid: user.uid, name, students }); location.hash = '/t'; }
+    catch (e) { alert('Не збережено (чи опубліковані нові правила?): ' + e.message); }
+  };
+  if (d) $('#gdel').onclick = async () => { if (confirm('Видалити групу?')) { await col.doc(id).delete(); location.hash = '/t'; } };
+}
+async function pickGroup(id) {
+  const g = await db.collection('groups').where('ownerUid', '==', user.uid).get().catch(() => ({ docs: [] }));
+  app.innerHTML = `<div class="card"><h2>Провести тест</h2><select id="grp"><option value="">Без списку (учень вводить ім’я)</option>
+    ${g.docs.map(d => `<option value="${d.id}">${esc(d.data().name)}</option>`).join('')}</select><button id="go">▶ Запустити</button></div>`;
+  $('#go').onclick = () => { $('#go').disabled = true; const d = g.docs.find(x => x.id === $('#grp').value); launch(id, d?.data()); };
+}
+async function launch(id, group) {
   const q = (await db.collection('quizzes').doc(id).get()).data();
   let pin;
   for (let k = 0; k < 5; k++) {
@@ -179,7 +210,8 @@ async function launch(id) {
   // У документі гри — питання БЕЗ правильних відповідей
   await gr.set({
     ownerUid: user.uid, quizId: id, title: q.title,
-    questions: q.questions.map(({ q, options, time }) => ({ q, options, time })),
+    questions: q.questions.map(({ q, options, time, img }) => ({ q, options, time, img: img || '' })),
+    take: q.take || 0, ...(group ? { roster: group.students, groupName: group.name } : {}),
     status: 'open', reveal: false, shuffle: true, createdAt: FV.serverTimestamp()
   });
   // Ключ — окремо, читає лише викладач (учні — тільки після reveal)
@@ -200,9 +232,12 @@ async function editor(id) {
   drawEditor();
 }
 function drawEditor() {
-  app.innerHTML = `<div class="card"><input value="${esc(Q.title)}" placeholder="Назва тесту" oninput="Q.title=this.value"></div>` +
+  const y = scrollY;
+  app.innerHTML = `<div class="card"><input value="${esc(Q.title)}" placeholder="Назва тесту" oninput="Q.title=this.value">
+    <label class="mut">Банк питань: скільки випадкових питань отримує кожен учень (0 = усі)<input type="number" min="0" value="${Q.take || 0}" oninput="Q.take=Math.max(0,parseInt(this.value)||0)"></label></div>` +
     Q.questions.map((x, i) => `<div class="card"><div class="row"><b>Питання ${i + 1}</b><button class="sm danger" onclick="delQ(${i})">✕</button></div>
-      <textarea placeholder="Текст питання" oninput="Q.questions[${i}].q=this.value">${esc(x.q)}</textarea>
+      <textarea placeholder="Текст питання" oninput="Q.questions[${i}].q=this.value" onpaste="pasteImg(event,${i})">${esc(x.q)}</textarea>
+      ${x.img ? `<img class="qi" src="${esc(x.img)}"><button class="sm sec" onclick="Q.questions[${i}].img='';drawEditor()">Прибрати картинку</button>` : `<label class="mut">Картинка (файл або Ctrl+V у тексті питання)<input type="file" accept="image/*" onchange="addImg(this.files[0],${i})"></label>`}
       ${x.options.map((o, j) => `<label class="opt"><input type="radio" name="c${i}" ${x.correct === j ? 'checked' : ''} onchange="Q.questions[${i}].correct=${j}">
         <input value="${esc(o)}" placeholder="Варіант ${j + 1}" oninput="Q.questions[${i}].options[${j}]=this.value"></label>`).join('')}
       <div class="mut">Правильна відповідь — позначена кружечком. Час на відповідь:
@@ -212,11 +247,49 @@ function drawEditor() {
      <div class="card" style="margin-top:14px"><b>Швидкий імпорт з тексту</b>
      <div class="mut">Питання — рядок, далі до 4 варіантів по рядку, правильний починається з «+». Між питаннями порожній рядок.</div>
      <textarea id="imp" placeholder="Столиця України?&#10;Львів&#10;+Київ&#10;Харків&#10;Одеса"></textarea>
-     <button class="sm sec" onclick="importText()">Додати з тексту</button></div>`;
+     <button class="sm sec" onclick="importText()">Додати з тексту</button>
+     <label class="mut" style="display:block;margin-top:10px">Файл Word (.docx, той самий формат) або Excel (A питання, B–E варіанти, F номер правильної)
+     <input type="file" accept=".docx,.xlsx,.xls" onchange="importFile(this.files[0])"></label>
+     <button class="sm sec" onclick="template()">Шаблон Excel</button></div>`;
+  scrollTo(0, y);
 }
 function delQ(i) { Q.questions.splice(i, 1); if (!Q.questions.length) Q.questions.push(blank()); drawEditor(); }
-function importText() {
-  const t = $('#imp').value.trim(); if (!t) return;
+async function addImg(file, i) {
+  if (!file) return;
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 1000 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = bmp.width * k; c.height = bmp.height * k;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+    Q.questions[i].img = c.toDataURL('image/jpeg', .75); drawEditor();
+  } catch (e) { alert('Не вдалося прочитати картинку'); }
+}
+function pasteImg(e, i) {
+  const f = [...e.clipboardData.files].find(f => f.type.startsWith('image/'));
+  if (f) { e.preventDefault(); addImg(f, i); }
+}
+function template() {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Питання', 'Варіант 1', 'Варіант 2', 'Варіант 3', 'Варіант 4', 'Номер правильної'], ['Столиця України?', 'Львів', 'Київ', 'Харків', 'Одеса', 2]]), 'Тест');
+  XLSX.writeFile(wb, 'shablon-testu.xlsx');
+}
+async function importFile(f) {
+  if (!f) return;
+  try {
+    const buf = await f.arrayBuffer();
+    if (/\.docx$/i.test(f.name)) {
+      const t = (await mammoth.extractRawText({ arrayBuffer: buf })).value.replace(/\n\n/g, '\n');
+      return importText(t);
+    }
+    const wb = XLSX.read(buf);
+    const qs = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' })
+      .filter(r => String(r[0]).trim() && Number(r[5]) >= 1 && Number(r[5]) <= 4)
+      .map(r => ({ q: String(r[0]), options: [1, 2, 3, 4].map(n => String(r[n] ?? '')), correct: Number(r[5]) - 1, time: 60 }));
+    if (!qs.length) return alert('Питань не знайдено. Перевірте стовпці за шаблоном.');
+    Q.questions = Q.questions.filter(x => x.q.trim()).concat(qs); drawEditor();
+  } catch (e) { alert('Помилка імпорту: ' + e.message); }
+}
+function importText(src) {
+  const t = (src ?? $('#imp').value).replace(/\r/g, '').trim(); if (!t) return;
   const qs = t.split(/\n\s*\n/).map(b => {
     const L = b.split('\n').map(s => s.trim()).filter(Boolean);
     const q = L.shift(); let correct = 0;
@@ -234,9 +307,10 @@ async function saveQuiz() {
     const idx = x.options.map((o, j) => [o.trim(), j]).filter(([o]) => o);
     const c = idx.findIndex(([, j]) => j === x.correct);
     if (!x.q.trim() || idx.length < 2 || c < 0) return alert(`Питання ${n + 1}: потрібен текст, мінімум 2 варіанти і правильна відповідь серед заповнених`);
-    out.push({ q: x.q.trim(), options: idx.map(([o]) => o), correct: c, time: x.time });
+    out.push({ q: x.q.trim(), options: idx.map(([o]) => o), correct: c, time: x.time, img: x.img || '' });
   }
-  const data = { ownerUid: user.uid, title: Q.title.trim(), questions: out };
+  const data = { ownerUid: user.uid, title: Q.title.trim(), questions: out, take: Q.take < out.length ? Q.take || 0 : 0 };
+  if (new Blob([JSON.stringify(data)]).size > 950000) return alert('Тест завеликий (ліміт близько 1 МБ). Приберіть частину картинок або розділіть тест.');
   if (QID) await db.collection('quizzes').doc(QID).set(data, { merge: true });
   else await db.collection('quizzes').add({ ...data, createdAt: FV.serverTimestamp() });
   location.hash = '/t';
@@ -251,12 +325,13 @@ function dash(pin) {
   const draw = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(render); };
 
   function grade(p, answers, id) {
-    const order = perm(id + pin, G.questions.length, G.shuffle);
+    const order = perm(id + pin, G.questions.length, G.shuffle).slice(0, G.take || G.questions.length);
     const N = G.questions.length, by = {};
     answers.forEach(x => by[x.i] = x);
     let ok = 0, late = 0, prev = p.startedAt?.toMillis?.() || 0;
-    const t0 = prev, cells = Array(N).fill('no');
-    for (let i = 0; i < N; i++) {
+    const t0 = prev, cells = Array(N).fill('na');
+    order.forEach(k => cells[k] = 'no');
+    for (let i = 0; i < order.length; i++) {
       const x = by[i], k = order[i];
       if (!x) continue;
       const t = x.t?.toMillis?.() || prev;
@@ -266,7 +341,7 @@ function dash(pin) {
       if (prev && (t - prev) / 1000 > G.questions[k].time + GRACE) late++;
       prev = t;
     }
-    return { ok, late, done: answers.length, cells, spent: prev - t0 };
+    return { total: order.length, ok, late, done: answers.length, cells, spent: prev - t0 };
   }
 
   function render() {
@@ -276,20 +351,25 @@ function dash(pin) {
     const rows = Object.keys(P).map(id => ({ id, p: P[id], g: grade(P[id], A[id] || [], id) }))
       .sort((a, b) => a.p.name.localeCompare(b.p.name, 'uk'));
     const qstat = G.questions.map((_, i) => {
-      const r = rows.filter(x => x.g.cells[i] !== 'no'); if (!r.length) return '—';
+      const r = rows.filter(x => !['no', 'na'].includes(x.g.cells[i])); if (!r.length) return '—';
       return Math.round(100 * r.filter(x => x.g.cells[i] === 'ok').length / r.length) + '%';
     });
+    const names = rows.map(x => x.p.name);
+    const absent = (G.roster || []).filter(n => !names.includes(n));
+    const dups = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+    const rosterHtml = (G.roster ? `<div class="card"><b>${esc(G.groupName)}</b>: не приєдналися (${absent.length}): ${absent.map(esc).join(', ') || 'немає'}</div>` : '') +
+      (dups.length ? `<div class="card warn">Кілька спроб під одним іменем: ${dups.map(esc).join(', ')}</div>` : '');
     app.innerHTML = `<div class="card"><div class="mut">${esc(G.title)}</div><div class="pin">${pin}</div>
       <div class="mut">Посилання для учнів: <a href="${link}">${link}</a></div>
       <div class="row" style="margin-top:10px"><span>${G.status === 'open' ? '🟢 Відкрито' : '🔴 Закрито'} · учасників: ${rows.length}</span>
       <span><button class="sm sec" id="st">${G.status === 'open' ? 'Закрити тест' : 'Відкрити знову'}</button>
       <button class="sm sec" id="rv">${G.reveal ? 'Сховати відповіді від учнів' : 'Показати учням відповіді'}</button>
       <button class="sm sec" id="csv">CSV</button> <button class="sm danger" id="del">Видалити</button></span></div></div>
-      ${key ? '' : `<div class="card warn">Ключ відповідей недоступний ${esc(keyErr)}</div>`}
+      ${rosterHtml}${key ? '' : `<div class="card warn">Ключ відповідей недоступний ${esc(keyErr)}</div>`}
       <div class="card sc"><label class="mut">Шкала оцінювання <select id="sc" style="width:auto"><option value="12" ${scale === 12 ? 'selected' : ''}>12-бальна</option><option value="5" ${scale === 5 ? 'selected' : ''}>5-бальна</option></select></label><table><tr><th>Учень</th><th>Пройдено</th><th>Вірно</th><th>%</th><th>Оцінка</th><th>Час</th><th title="Відповіді, що надійшли пізніше за ліміт часу">⚠</th>
       ${G.questions.map((q, i) => `<th class="n" title="${esc(q.q)}">${i + 1}</th>`).join('')}</tr>
-      ${rows.map(x => `<tr><td>${esc(x.p.name)}${x.p.finished ? '' : ' <span class="mut">…</span>'}</td><td>${x.g.done}/${N}</td><td>${x.g.ok}</td><td>${Math.round(100 * x.g.ok / N)}%</td><td><b>${mark(x.g.ok / N)}</b></td><td>${mmss(x.g.spent)}</td><td>${x.g.late || ''}</td>
-        ${x.g.cells.map(c => `<td class="${c}">${{ ok: '✓', bad: '✗', sk: '–', no: '·' }[c]}</td>`).join('')}</tr>`).join('')}
+      ${rows.map(x => `<tr><td>${esc(x.p.name)}${x.p.finished ? '' : ' <span class="mut">…</span>'}</td><td>${x.g.done}/${x.g.total}</td><td>${x.g.ok}</td><td>${Math.round(100 * x.g.ok / x.g.total)}%</td><td><b>${mark(x.g.ok / x.g.total)}</b></td><td>${mmss(x.g.spent)}</td><td>${x.g.late || ''}</td>
+        ${x.g.cells.map(c => `<td class="${c}">${{ ok: '✓', bad: '✗', sk: '–', no: '·', na: '' }[c]}</td>`).join('')}</tr>`).join('')}
       <tr><td colspan="7"><b>% вірних по питанню</b></td>${qstat.map(s => `<td class="no" style="font-size:12px">${s}</td>`).join('')}</tr></table>
       <div class="mut" style="margin-top:8px">✓ вірно · ✗ невірно · – без відповіді (вийшов час) · · не дійшов. ⚠ — кількість відповідей, що прийшли пізніше за час питання (+${GRACE} с); бали за них не знімаються, рішення за вами.</div></div>`;
     $('#st').onclick = () => gr.update({ status: G.status === 'open' ? 'closed' : 'open' });
@@ -297,8 +377,8 @@ function dash(pin) {
     $('#sc').onchange = e => { scale = +e.target.value; render(); };
     $('#csv').onclick = () => {
       const head = ['Учень', 'Пройдено', 'Вірно', '%', 'Оцінка', 'Час', 'Затримки', ...G.questions.map((_, i) => 'Q' + (i + 1))];
-      const body = rows.map(x => [x.p.name, x.g.done, x.g.ok, Math.round(100 * x.g.ok / N), mark(x.g.ok / N), mmss(x.g.spent), x.g.late,
-        ...x.g.cells.map(c => ({ ok: 1, bad: 0, sk: '', no: '' }[c]))]);
+      const body = rows.map(x => [x.p.name, x.g.done, x.g.ok, Math.round(100 * x.g.ok / x.g.total), mark(x.g.ok / x.g.total), mmss(x.g.spent), x.g.late,
+        ...x.g.cells.map(c => ({ ok: 1, bad: 0, sk: '', no: '', na: '' }[c]))]);
       const csv = '\ufeff' + [head, ...body].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
       a.download = `results-${pin}.csv`; a.click();
@@ -341,6 +421,12 @@ function dash(pin) {
 }
 
 // ---------- Проходження (учень) ----------
+function askName(pin, G) {
+  app.innerHTML = `<div class="card"><h2>Хто проходить тест?</h2>${G.roster
+    ? `<select id="who"><option value="">Оберіть своє прізвище</option>${G.roster.map(n => `<option>${esc(n)}</option>`).join('')}</select>`
+    : '<input id="who" maxlength="40" placeholder="Прізвище та ім’я">'}<button id="ok">Почати тест</button></div>`;
+  $('#ok').onclick = () => { const v = $('#who').value.trim(); if (!v) return; sessionStorage.setItem('n' + pin, v); route(); };
+}
 async function play(pin) {
   if (!/^\d{6}$/.test(pin || '')) return home();
   try {
@@ -354,16 +440,15 @@ async function play(pin) {
     let ps = await pr.get();
     if (!ps.exists) {
       if (G.status !== 'open') { alert('Тест закрито'); return location.hash = '/'; }
-      const name = sessionStorage.getItem('name') || prompt('Прізвище та ім’я');
-      if (!name) return location.hash = '/';
-      sessionStorage.setItem('name', name);
+      const name = sessionStorage.getItem('n' + pin) || (G.roster ? '' : sessionStorage.getItem('name'));
+      if (!name || (G.roster && !G.roster.includes(name))) return askName(pin, G);
       await pr.set({ name: name.trim().slice(0, 40), startedAt: FV.serverTimestamp(), finished: false });
       ps = await pr.get();
     }
     const done0 = await pr.collection('answers').get();
     const ans = []; done0.docs.forEach(d => ans[+d.id] = d.data().choice);
     let i = done0.size, finished = ps.data().finished;
-    const Qs = G.questions, N = Qs.length, qo = perm(uid + pin, N, G.shuffle);
+    const Qs = G.questions, qo = perm(uid + pin, Qs.length, G.shuffle).slice(0, G.take || Qs.length), N = qo.length;
 
     const saveAns = async (k, choice) => {
       const ref = pr.collection('answers').doc(String(k));
@@ -387,7 +472,7 @@ async function play(pin) {
       const order = shuffle(q.options.map((_, j) => j)); // у кожного учня порядок варіантів свій
       app.innerHTML = `<div class="card"><div class="row"><span>${i + 1}/${N}</span><span id="tm" class="tm">${q.time}</span><span class="mut">${esc(ps.data().name)}</span></div>
         <div class="bar"><i style="width:${100 * i / N}%"></i></div><div class="bar"><i class="time" style="animation-duration:${q.time}s"></i></div>
-        <h2>${esc(q.q)}</h2><div class="grid">${order.map((j, n) => `<button class="ans c${n % 4}" data-j="${j}">${esc(q.options[j])}</button>`).join('')}</div></div>`;
+        <h2>${esc(q.q)}</h2>${q.img ? `<img class="qi" src="${esc(q.img)}">` : ''}<div class="grid">${order.map((j, n) => `<button class="ans c${n % 4}" data-j="${j}">${esc(q.options[j])}</button>`).join('')}</div></div>`;
       const answer = async j => {
         if (done) return; done = true; clearInterval(timer);
         document.querySelectorAll('.ans').forEach(b => { b.disabled = true; if (+b.dataset.j === j) b.classList.add('sel'); });
@@ -414,9 +499,10 @@ async function play(pin) {
         try {
           const key = (await gr.collection('secret').doc('key').get()).data().correct;
           let ok = 0;
-          const rows = Qs.map((q, k) => {
-            const c = ans[qo.indexOf(k)], good = c === key[k]; if (good) ok++;
-            return `<tr><td>${k + 1}. ${esc(q.q)}</td><td class="${good ? 'ok' : 'bad'}">${good ? '✓' : '✗'}</td>
+          const rows = qo.map((k, n) => {
+            const q = Qs[k];
+            const c = ans[n], good = c === key[k]; if (good) ok++;
+            return `<tr><td>${n + 1}. ${esc(q.q)}</td><td class="${good ? 'ok' : 'bad'}">${good ? '✓' : '✗'}</td>
               <td>${c >= 0 && c != null ? esc(q.options[c]) : '—'}</td><td>${esc(q.options[key[k]])}</td></tr>`;
           }).join('');
           html += `<div class="card sc"><h2>Результат: ${ok}/${N} (${Math.round(100 * ok / N)}%)</h2>
