@@ -47,3 +47,34 @@ function inputQ(q, box, send) {
     draw();
   }
 }
+function confetti() {
+  for (let i = 0; i < 60; i++) {
+    const s = document.createElement('span'); s.className = 'cf'; s.textContent = ['🎉', '⭐', '🟣', '🔶', '💚'][i % 5];
+    s.style.left = Math.random() * 100 + 'vw'; s.style.animationDelay = Math.random() * .8 + 's';
+    document.body.appendChild(s); setTimeout(() => s.remove(), 3600);
+  }
+}
+const podium = list => { const p = [...list].sort((a, b) => b.score - a.score); return '<div class="podium">' + [[1, 110, '#cfd6e6'], [0, 160, '#ffd24a'], [2, 80, '#e8a675']].filter(([i]) => p[i]).map(([i, h, c]) => `<div style="min-height:${h}px;background:${c}">${p[i].avatar}<br>${E(p[i].name)}<br>${p[i].score}</div>`).join('') + '</div>'; };
+
+// ---------- Звуки (генеруються браузером, файли не потрібні) ----------
+let AC, muted = false;
+try { muted = localStorage.getItem('muted') === '1'; } catch (e) {}
+const unlock = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) {} };
+document.addEventListener('pointerdown', unlock);
+function tone(freq, dur, delay = 0, type = 'triangle', vol = .15) {
+  if (muted || !AC) return;
+  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + delay;
+  o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur);
+}
+const SND = {
+  ok: () => [523, 659, 784].forEach((f, i) => tone(f, .25, i * .09)),
+  bad: () => { tone(220, .25, 0, 'sawtooth', .07); tone(165, .4, .2, 'sawtooth', .07); },
+  fanfare: () => [[523, 0, .14], [523, .15, .14], [523, .3, .14], [659, .45, .3], [587, .75, .2], [659, .95, .2], [784, 1.15, .8]].forEach(([f, d, l]) => { tone(f, l, d, 'square', .07); tone(f / 2, l, d); })
+};
+let lastTick;
+function tick(left) { if (left > 0 && left <= 5 && left !== lastTick) tone(left === 1 ? 1320 : 880, .08, 0, 'square', .06); lastTick = left; }
+const sndBtn = document.createElement('button');
+sndBtn.id = 'snd-btn'; sndBtn.title = 'Звук'; sndBtn.textContent = muted ? '🔇' : '🔊';
+sndBtn.onclick = () => { muted = !muted; sndBtn.textContent = muted ? '🔇' : '🔊'; try { localStorage.setItem('muted', muted ? '1' : '0'); } catch (e) {} };
+document.body.appendChild(sndBtn);
