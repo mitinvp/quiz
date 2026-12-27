@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Тести ЗАФК</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -255,7 +255,7 @@ function drawEditor() {
   const y = scrollY;
   app.innerHTML = `<div class="card"><input value="${esc(Q.title)}" placeholder="Назва тесту" oninput="Q.title=this.value">
     <label class="mut">Банк питань: скільки випадкових питань отримує кожен учень (0 = усі)<input type="number" min="0" value="${Q.take || 0}" oninput="Q.take=Math.max(0,parseInt(this.value)||0)"></label></div>` +
-    Q.questions.map((x, i) => `<div class="card"><div class="row"><b>Питання ${i + 1}</b><select style="width:auto" onchange="setType(${i},this.value)">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${(x.type || 'one') === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="sm danger" onclick="delQ(${i})">✕</button></div>
+    Q.questions.map((x, i) => `<div class="card"><div class="row"><b>Питання ${i + 1}</b><select style="width:auto" onchange="setType(${i},this.value)">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${kindOf(x) === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="sm danger" onclick="delQ(${i})">✕</button></div>
       <textarea placeholder="Текст питання" oninput="Q.questions[${i}].q=this.value" onpaste="pasteImg(event,${i})">${esc(x.q)}</textarea>
       ${x.img ? `<img class="qi" src="${esc(x.img)}"><button class="sm sec" onclick="Q.questions[${i}].img='';drawEditor()">Прибрати картинку</button>` : `<label class="mut">Картинка (файл або Ctrl+V у тексті питання)<input type="file" accept="image/*" onchange="addImg(this.files[0],${i})"></label>`}
       ${typeFields(x, i)}
@@ -272,16 +272,32 @@ function drawEditor() {
      <button class="sm sec" onclick="template()">Шаблон Excel</button></div>`;
   scrollTo(0, y);
 }
-const HINT = { multi: 'Варіанти по рядку (до 4), правильні починаються з «+»', text: 'Прийнятні відповіді, кожна з нового рядка', match: 'Пари по рядку: поняття = визначення', order: 'Елементи по рядку в правильному порядку' };
+const kindOf = x => x.type || (x.options[0] === 'Так' && x.options[1] === 'Ні' && !x.options.slice(2).some(Boolean) ? 'tf' : 'one');
 function typeFields(x, i) {
-  if (x.type && x.type !== 'one') return `<div class="mut">${HINT[x.type]}</div><textarea oninput="Q.questions[${i}].options=this.value.split('\n')">${esc(x.options.join('\n'))}</textarea>`;
-  return x.options.map((o, j) => `<label class="opt"><input type="radio" name="c${i}" ${x.correct === j ? 'checked' : ''} onchange="Q.questions[${i}].correct=${j}">
-    <input value="${esc(o)}" placeholder="Варіант ${j + 1}" oninput="Q.questions[${i}].options[${j}]=this.value"></label>`).join('') + '<div class="mut">Правильну відповідь позначте кружечком.</div>';
+  const k = kindOf(x), o = x.options, at = `Q.questions[${i}]`;
+  const pad = n => { while (o.length < n) o.push(''); };
+  const more = `<button class="sm sec" onclick="${at}.options.push('');drawEditor()">+ Рядок</button>`;
+  const radio = j => `<input type="radio" name="c${i}" ${x.correct === j ? 'checked' : ''} onchange="${at}.correct=${j}">`;
+  if (k === 'tf') return ['Так', 'Ні'].map((t, j) => `<label class="opt">${radio(j)}<span>${t}</span></label>`).join('') + '<div class="mut">Позначте правильну відповідь.</div>';
+  if (k === 'one') { pad(4); return o.map((v, j) => `<label class="opt">${radio(j)}<input value="${esc(v)}" placeholder="Варіант ${j + 1}" oninput="${at}.options[${j}]=this.value"></label>`).join('') + '<div class="mut">Позначте кружечком одну правильну.</div>'; }
+  if (k === 'multi') { pad(4); return o.map((v, j) => `<div class="opt"><input type="checkbox" ${v[0] === '+' ? 'checked' : ''} onchange="setMulti(${i},${j},this.parentNode)"><input value="${esc(v.replace(/^\+/, ''))}" placeholder="Варіант ${j + 1}" oninput="setMulti(${i},${j},this.parentNode)"></div>`).join('') + '<div class="mut">Позначте галочками всі правильні.</div>'; }
+  if (k === 'match') { pad(3); return o.map((v, j) => { const [a, ...b] = v.split('='); return `<div class="opt"><input value="${esc(a.trim())}" placeholder="Поняття" oninput="setPair(${i},${j},this.parentNode)">=<input value="${esc(b.join('=').trim())}" placeholder="Відповідник" oninput="setPair(${i},${j},this.parentNode)"></div>`; }).join('') + more; }
+  pad(k === 'order' ? 3 : 1);
+  return `<div class="mut">${k === 'order' ? 'Впишіть елементи в правильному порядку.' : 'Усі прийнятні варіанти написання відповіді.'}</div>` +
+    o.map((v, j) => `<input value="${esc(v)}" placeholder="${k === 'order' ? 'Крок ' + (j + 1) : 'Відповідь'}" oninput="${at}.options[${j}]=this.value">`).join('') + more;
+}
+function setMulti(i, j, row) {
+  const [c, t] = row.querySelectorAll('input');
+  Q.questions[i].options[j] = t.value.trim() ? (c.checked ? '+' : '') + t.value : '';
+}
+function setPair(i, j, row) {
+  const [a, b] = [...row.querySelectorAll('input')].map(e => e.value);
+  Q.questions[i].options[j] = a.trim() || b.trim() ? `${a} = ${b}` : '';
 }
 function setType(i, v) {
   const x = Q.questions[i];
   x.type = v === 'tf' ? 'one' : v; x.correct = 0;
-  x.options = v === 'tf' ? ['Так', 'Ні', '', ''] : v === 'one' ? ['', '', '', ''] : [];
+  x.options = v === 'tf' ? ['Так', 'Ні'] : [];
   drawEditor();
 }
 function delQ(i) { Q.questions.splice(i, 1); if (!Q.questions.length) Q.questions.push(blank()); drawEditor(); }
@@ -337,7 +353,7 @@ async function saveQuiz() {
   for (const [n, x] of Q.questions.entries()) {
     if (x.type && x.type !== 'one') {
       const L = x.options.map(o => o.trim()).filter(Boolean);
-      const fine = x.type === 'text' ? L.length > 0 : L.length > 1 && (x.type !== 'multi' || (L.length <= 4 && L.some(o => o[0] === '+'))) && (x.type !== 'match' || L.every(o => o.includes('=')));
+      const fine = x.type === 'text' ? L.length > 0 : L.length > 1 && (x.type !== 'multi' || (L.length <= 4 && L.some(o => o[0] === '+'))) && (x.type !== 'match' || L.every(o => /[^\s=]\s*=\s*[^\s=]/.test(o)));
       if (!x.q.trim() || !fine) return alert(`Питання ${n + 1}: заповніть за підказкою над полем`);
       out.push({ type: x.type, q: x.q.trim(), options: L, correct: 0, time: x.time, img: x.img || '' });
       continue;
@@ -517,8 +533,8 @@ async function play(pin) {
     const show = () => {
       if (i >= N || G.status !== 'open') return finish();
       const q = Qs[qo[i]], t0 = Date.now(); let done = false;
-            app.innerHTML = `<div class="card"><div class="row"><span>${i + 1}/${N}</span><span id="tm" class="tm">${q.time}</span><span class="mut">${esc(ps.data().name)}</span></div>
-        <div class="bar"><i style="width:${100 * i / N}%"></i></div><div class="bar"><i class="time" style="animation-duration:${q.time}s"></i></div>
+            app.innerHTML = `<div class="card exam"><div class="row"><span class="mut">Питання ${i + 1} з ${N}<br>${esc(ps.data().name)}</span><span id="tm" class="tm" style="--t:${q.time}s">${q.time}</span></div>
+        <div class="steps">${qo.map((_, n) => `<i class="${n < i ? 'done' : n === i ? 'now' : ''}"></i>`).join('')}</div>
         <h2>${esc(q.q)}</h2>${q.img ? `<img class="qi" src="${esc(q.img)}">` : ''}<div id="box"></div></div>`;
       const answer = async j => {
         if (done) return; done = true; clearInterval(timer);
